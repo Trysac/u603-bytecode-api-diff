@@ -1,53 +1,76 @@
 # bytecode-api-diff
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u603-bytecode-api-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u603-bytecode-api-diff/actions/workflows/ci.yml)
-
-Compares two versions of a JAR and lists the binary API changes that break callers, with the semantic version step they require
+Compares two versions of a JAR and lists the binary API changes that break callers, with the semantic version step they require.
 
 ## Problem
 
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+A library can compile and still break the programs already built against it. This tool reads the class files of two JARs, compares the public and protected API and reports which changes are binary incompatible.
 
 ## Install
 
-Maven coordinates `io.github.trysac:bytecode-api-diff`. Until it is published to Maven Central, build
-it from a release tag with `mvn install`, then declare:
+The package is not published yet; build it from the repository (Java 21 and Maven):
 
-```xml
-<dependency>
-  <groupId>io.github.trysac</groupId>
-  <artifactId>bytecode-api-diff</artifactId>
-  <version>0.1.0</version>
-</dependency>
 ```
-
-Requires Java 21 or newer. No dependencies outside the standard library.
+git clone https://github.com/Trysac/u603-bytecode-api-diff
+cd u603-bytecode-api-diff
+mvn -q package -DskipTests
+mvn -q dependency:build-classpath -Dmdep.includeScope=runtime -Dmdep.outputFile=target/cp.txt
+```
 
 ## Usage
 
+As a library (`ApiReader`, `ApiDiff`, `ApiChange`):
+
 ```java
-import io.github.trysac.bytecode_api_diff.Text;
+import io.github.trysac.bytecode_api_diff.*;
+import java.nio.file.Path;
 
-// normalize trims surrounding whitespace and lower-cases the text.
-String name = Text.normalize("  Hello World "); // "hello world"
-
-// Blank input is rejected explicitly instead of returning an empty string.
-Text.normalize("   "); // throws BlankInputException ("input is blank")
+public class Demo {
+  public static void main(String[] args) {
+    Api before = ApiReader.read(Path.of("old.jar"));
+    Api after = ApiReader.read(Path.of("new.jar"));
+    System.out.println(ApiDiff.between(before, after).requiredStep());
+  }
+}
 ```
 
-## Documentation
+From the command line (exit code 0 without breaking changes, 1 with them, 2 when a JAR cannot be read, printed as `cannot read jar: <path>`):
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+```
+java -cp "target/bytecode-api-diff-0.1.0.jar:$(cat target/cp.txt)" io.github.trysac.bytecode_api_diff.Main old.jar new.jar --format text
+```
+
+Options: `--format text|json` and `--exclude PACKAGE` (repeatable; the package and its subpackages are left out).
+
+## Public API
+
+- `ApiReader.read(Path jar)` and `ApiReader.read(Path jar, Collection<String> excludedPackages)` return an `Api`. Synthetic members, `module-info`, `META-INF/` entries and excluded packages are left out. Errors are `ApiDiffException` with codes `CANNOT_READ_JAR`, `TOO_MANY_ENTRIES`, `CLASS_TOO_LARGE`, `TOTAL_TOO_LARGE` and `INVALID_EXCLUDE`.
+- `ApiDiff.between(Api before, Api after)` returns an `ApiDiff`; `hasBreaking()` and `requiredStep()` (`MAJOR`, `MINOR` or `PATCH`) summarise it.
+- `ApiChange` has a `Kind` and a text such as `com.example.Foo.bar(int): String`; `breaking()` tells whether it breaks callers.
+- `Report.text(ApiDiff)` and `Report.json(ApiDiff)` render a diff.
+- Limits: 100000 entries, 8 MiB per class file and 512 MiB of class files in total.
+
+## Rules
+
+Breaking: `CLASS_REMOVED`, `CLASS_NOW_FINAL`, `CLASS_NOW_ABSTRACT`, `METHOD_REMOVED`, `METHOD_NOW_FINAL`, `METHOD_NOW_STATIC`, `ABSTRACT_METHOD_ADDED` (interfaces and abstract classes), `VISIBILITY_REDUCED`, `FIELD_REMOVED`, `SUPERCLASS_REMOVED`. Not breaking: `CLASS_ADDED`, `METHOD_ADDED` (including default methods), `FIELD_ADDED`.
+
+`requiredStep()` is `MAJOR` with any breaking change, `MINOR` with only additions and `PATCH` without API changes.
+
+A changed return type is a removal of the old descriptor plus an addition of the new one. A method or field that moved to a superclass or interface that is also in the new JAR is not reported as removed.
+
+The tool does not compare source compatibility, behaviour or generics-only changes, and it does not download artifacts.
+
+## Security
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the threat model.
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+```
+git clone https://github.com/Trysac/u603-bytecode-api-diff
+cd u603-bytecode-api-diff
+mvn test
+java scripts/Check.java
+```
 
-## License
-
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+The tests compile their fixture JARs with the JDK compiler API and start the CLI as a separate process with `java -jar`. No test uses the network.

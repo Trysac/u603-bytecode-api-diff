@@ -7,28 +7,22 @@ mvn test                  # JUnit 5 and jqwik tests, with a JaCoCo report in tar
 java scripts/Check.java   # every gate, as CI and the factory run it
 ```
 
+## Test files
+
+- `ApiDiffTest`: example-based tests of the comparison rules (removed, changed and added methods, constructors, classes, fields and superclasses; final, abstract, static and visibility changes; default versus abstract interface methods; the MAJOR, MINOR and PATCH steps; moved members; the exact set of breaking kinds).
+- `ApiReaderTest`: the JAR reader (public and protected filtering, synthetic bridge methods, excluded packages, ignored entries, unreadable JARs, size limits, blank exclusions, null input, error message cutting).
+- `CliTest`: the command line (exit codes 0, 1 and 2, JSON and text output, `--exclude`, usage errors, and a test that starts a runnable jar with `java -jar` as a separate process).
+- `DiffPropertiesTest`: a jqwik property test comparing method removal and addition counts with a set-difference oracle.
+- `ReportTest`: text and JSON rendering, including escaping of special characters.
+- `Fixtures`: a helper that compiles fixture sources with the JDK compiler API and builds JARs; it is not a test.
+
 ## Policy
 
-- Line coverage of the library (measured by JaCoCo) must stay at or above 80 %; the gate fails
-  below it.
-- Tests exercise the public API. They assert every observable effect: returned values, thrown
-  exceptions (`assertThrows`) and their messages.
-- Property tests (jqwik `@Property`) state invariants such as idempotence or round trips.
-- Each bug fix starts with a failing test that reproduces it.
-- Tests are deterministic: no network, no wall clock, no dependence on test order.
-
-## Tiers
-
-- Local tier (every gate run, coverage measured here): unit and property tests, plus conformance
-  on small fixtures kept in the repository.
-- CI tier: conformance that needs an external tool or a download. Tag the test class or method
-  with `@Tag("conformance")`; Surefire excludes the tag unless `scripts/Check.java` runs with
-  `FABRICA_CI=1`, while the lint gate always compiles it. The CI `conformance` job sets
-  `FABRICA_CI=1` and runs the full suite. Tools are installed by the optional
-  `ci/conformance-setup.sh` (bash, CI only; verify every download against a pinned SHA-256), and
-  tests skip cleanly (`Assumptions.assumeTrue`) when their tool is missing.
+- Line coverage of the library (measured by JaCoCo) must stay at or above 80 %; the gate fails below it.
+- Tests exercise the public API and assert returned values, thrown exceptions and their codes.
+- Property tests state invariants against an oracle.
+- Tests use no network.
 
 ## Layout
 
-Tests live in `src/test/java/` in the library's package, one `*Test.java` class per area.
-Fixtures and golden files go in `src/test/resources/fixtures/`.
+Tests live in `src/test/java/io/github/trysac/bytecode_api_diff/`, one `*Test.java` class per area, plus the `Fixtures` helper.
