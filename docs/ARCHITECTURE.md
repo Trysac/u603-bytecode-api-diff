@@ -1,31 +1,17 @@
 # Architecture
 
-## Purpose
+`bytecode-api-diff` compares the binary API of two JARs.
 
-`io.github.trysac:bytecode-api-diff` is a small, dependency-free Java library: Compares two versions of a JAR and lists the binary API changes that break callers, with the semantic version step they require
+## Components
 
-## Shape
+- `ApiReader` reads a JAR with ASM (class files only, code skipped) into an `Api`: public and protected classes, methods and fields. Synthetic members, `module-info`, `META-INF/` entries and excluded packages are left out. Nested classes take their visibility from the `InnerClasses` attribute. Limits: 100000 entries, 8 MiB per class, 512 MiB in total; every failure is an `ApiDiffException` with a stable code (`CANNOT_READ_JAR`, `TOO_MANY_ENTRIES`, `CLASS_TOO_LARGE`, `TOTAL_TOO_LARGE`, `INVALID_EXCLUDE`, `USAGE`).
+- `ApiDiff.between(old, new)` compares two `Api` values and returns `ApiChange` records (kind plus text) sorted by text and kind. `requiredStep()` maps the changes to `MAJOR`, `MINOR` or `PATCH`.
+- `Report` renders text or JSON; `Main` is the command line.
 
-```text
-caller code --> package io.github.trysac.bytecode_api_diff (src/main/java)
-                    |
-                    +-- final classes with static, pure functions; no I/O, no global mutable state
-                    +-- package-private helpers (optional)
-```
+## Rules and decisions
 
-- **Public API**: every `public` class and member of the package. Package-private classes may
-  change without a major version.
-- **Errors**: invalid input throws an `IllegalArgumentException` subclass of the library (such as
-  `BlankInputException`) documented with `@throws`; null arguments throw `NullPointerException`.
-  The library never prints or exits.
-- **Side effects**: none. If a feature needs I/O, accept an `InputStream`, a `Reader` or a small
-  interface instead of opening resources, and record the choice in an ADR.
-
-## Quality contract
-
-`scripts/Check.java` is the single definition of the gates; `fabrica.json` tells the factory and CI
-how to run it. See [TESTING.md](TESTING.md).
-
-## Decisions
-
-Architecture decisions are recorded in [decisions/](decisions/) as numbered ADRs.
+- A member that disappears from a class but exists in a superclass or interface that is in the new JAR is not removed.
+- Superclass removal is reported when the old superclass is no longer among the transitive supertypes of the new class.
+- Reduced visibility within the API (public to protected) is `VISIBILITY_REDUCED`; to package or private it is a removal, because the member leaves the API.
+- Type names in change texts drop the `java.lang.` prefix, so `com.example.Foo.bar(int): String`.
+- The command-line jar is started with `java -jar` in the tests by a jar built from `target/classes` with a `Main-Class` and `Class-Path` manifest, because the factory-owned `pom.xml` does not configure one.

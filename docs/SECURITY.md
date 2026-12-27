@@ -2,24 +2,21 @@
 
 ## Threat model
 
-`io.github.trysac:bytecode-api-diff` is a pure library without I/O. The main risks are:
+`io.github.trysac:bytecode-api-diff` is a library that reads JAR files from the local file system and parses class files with ASM. It opens no network connections.
 
-- **Supply chain**: a compromised dependency, Maven plugin or CI action. Mitigation: standard
-  library only, every plugin and dependency pinned to an exact version in `pom.xml`, OSV-Scanner
-  over every artifact Maven resolves and over `pom.xml` in the gates, Dependabot weekly updates,
-  actions pinned by commit SHA, minimal workflow permissions.
-- **Leaked secrets**: tokens committed by mistake. Mitigation: `gitleaks` runs in the local gates
-  and in CI; `.env` files are git-ignored.
-- **Insecure code**: command injection, unsafe deserialization, disabled TLS verification.
-  Mitigation: Error Prone and javac `-Xlint:all` with warnings as errors, and the factory's Semgrep
-  rules (`.semgrep/factory-rules.yml`, `nosemgrep` ignored); fix the code instead of silencing it.
-- **Untrusted input**: callers may pass hostile strings. Mitigation: validate input and throw
-  explicit, documented exceptions; never deserialize untrusted bytes with `ObjectInputStream`;
-  never start a shell with untrusted data.
+Defended:
 
-## Publishing
+- **Oversized or malformed input**: the reader limits the JAR to 100000 entries, each class file to 8 MiB and the class files of one JAR to 512 MiB in total; a violation or an unreadable JAR raises `ApiDiffException` with a stable code. Class code is skipped while parsing.
+- **Invalid arguments**: a blank excluded package raises `INVALID_EXCLUDE`; null arguments raise `NullPointerException`; unknown CLI options and missing values print usage and exit with 2.
+- **Error text**: exception messages are cut to 200 characters.
+- **Supply chain**: the only runtime dependency is ASM (`>=9.8,<10`); plugins and dependencies are pinned in `pom.xml`, and OSV-Scanner runs in the gates.
+- **Leaked secrets**: `gitleaks` runs in the local gates and in CI.
 
-Releases are git tags; publishing to Maven Central needs a namespace account and a signing key,
-which are never stored in the repository.
+Not defended:
+
+- The library does not sandbox or verify class file contents beyond what ASM parses; it does not load or execute classes.
+- Limits are not configurable through the public API; the reader uses the fixed constants above.
+- A JAR whose superclass is outside the input is compared without that superclass; members moved into a non-public superclass are reported as removed.
+- Archive path traversal is not checked, because entries are only read as bytes and never written to disk.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).

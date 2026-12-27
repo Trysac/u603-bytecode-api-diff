@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add `ApiReader`, `ApiDiff`, `ApiChange` and a command line that list the binary API changes between two JARs and the semantic version step they require (exit code 0, 1 or 2).
 - Initial project structure from the factory utility template.
